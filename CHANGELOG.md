@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1 - editable starter presets
+
+- New presets include a small explicit engine-specific 8K context configuration rather than an empty options object. Optional vision and speculative drafting are off; editable memory/placement settings are supplied. Existing presets are not rewritten.
+
 ## 0.10.0 - release candidate
 
 - MIT-licensed source, pinned first-install and upgrade instructions, and catalog entry template.

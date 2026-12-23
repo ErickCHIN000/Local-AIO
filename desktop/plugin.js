@@ -501,6 +501,7 @@ function LocalModels({provider}) {
           ]})
         ]}),
         newFor===model.id?jsxs('div',{className:'flex flex-wrap gap-2 items-center',children:[
+          jsx('p',{className:'w-full text-xs text-(--ui-text-tertiary)',children:provider==='strata'?'Creates an 8K text-only Nano starter using the existing validated memory budget. Adjust the JSON for your hardware.':'Creates an 8K text-only starter with editable memory and offload settings.'}),
           jsx('input',{className:inputClass,id:'aio-config-name-'+model.id,'aria-label':'Config name',value:configName,placeholder:'e.g. Gaming, Long Context, Maximum Offload',disabled:locked,onChange:e=>setConfigName(e.target.value),onKeyDown:e=>{if(e.key==='Enter'&&configName.trim())operate('config-create',{provider,model_id:model.id,name:configName})}}),
           btn('Create Config',()=>operate('config-create',{provider,model_id:model.id,name:configName}),locked||!configName.trim()),
           btn('Cancel',()=>{setNewFor('');setConfigName('')},locked)

@@ -63,6 +63,35 @@ class PresetTests(unittest.TestCase):
         with self.assertRaises((ValueError,TypeError,OverflowError)):
             ADAPTERS[data["provider"]]["validate_config"](data)
 
+    def test_creation_starter_defaults_and_existing_unchanged(self):
+        expected = {
+            "llama-cpp":{"ctx_size":8192,"gpu_layers":"auto","fit":True,
+                         "vram_reserve_mib":6144,"vision":False,"draft":False},
+            "basalt":{"max_context":8192,"gpu":0,"max_running":1,
+                      "vram_reserve_mib":6144,"ram_reserve_mib":8192,
+                      "vision":"off","spec":0},
+            "strata":{"max_context":8192,"vram_gib":17.25,"ram_gib":50,
+                      "vision":False,"draft":False,
+                      "windows_job_commit_limit_bytes":70000000000,
+                      "memory_guard":{"min_free_vram_mib":8192,
+                                      "min_free_system_ram_mib":10240,
+                                      "min_free_system_commit_mib":10240}}
+        }
+        for key,options in expected.items():
+            with self.subTest(provider=key):
+                model,old_path,old_data=self.config(key,{"max_context":16384})
+                old_contents=old_path.read_bytes()
+                result=self.library.create_config(key,model["id"],"Starter")
+                row=next(m for m in result["models"] if m["id"]==model["id"])
+                new=next(c for c in row["configs"] if c["name"]=="Starter")
+                self.assertTrue(new["valid"],new)
+                self.assertEqual(new["context_length"],8192)
+                data=LIB["read_json"](Path(new["path"]))
+                self.assertEqual(data["runtime_options"],options)
+                self.assertEqual(ADAPTERS[key]["validate_config"](data),8192)
+                self.assertEqual(old_path.read_bytes(),old_contents)
+        self.assertFalse(self.work.exists())
+
     def test_basalt_options_and_context_alias(self):
         _,path,data=self.config("basalt",{"max-context":65536,"gpu":0,"kv":"nvfp4","expert-cache":"auto"})
         item=self.update(path,data,data["runtime_options"])

@@ -2,7 +2,7 @@
 
 Manage local inference without having to operate multiple terminal tools. Local AIO is an independent, Windows-first Hermes Desktop plugin. It complements Hermes' built-in Local Models feature with per-engine release selection, model storage management, and multiple editable configurations per model.
 
-**v0.10.0 release candidate (public development source, not a Hermes marketplace listing).** Windows only; requires Hermes core 1.0.8 or later and Hermes Desktop. Fresh engine installs may download several gigabytes before model weights. A supported GPU/driver and sufficient RAM, VRAM and disk space are required by the selected engine/model.
+**v0.10.1 release candidate (public development source, not a Hermes marketplace listing).** Windows only; requires Hermes core 1.0.8 or later and Hermes Desktop. Fresh engine installs may download several gigabytes before model weights. A supported GPU/driver and sufficient RAM, VRAM and disk space are required by the selected engine/model.
 
 ## Current support
 
@@ -22,7 +22,7 @@ For a first install from this repository, use the reviewed release commit, not a
 1. Install Local AIO as described there, then enable it in Hermes Desktop's Plugins hub.
 2. Open the Local AIO sidebar page. Choose an engine, select its release and Windows build, and install it explicitly.
 3. Under AIO Settings, set your model locations. Use Model Hub to download a supported format or Scan Models to find existing packs.
-4. Create and edit a config on a model card. Use **Edit Display Name** to set a concise, unique chat selector name; blank restores the original identifier. The preset name, config ID, model path and runtime options stay unchanged. Saving refreshes the chat selector. Old names remain recognized by the local relay for existing sessions; reselect the current name if Hermes requires it.
+4. Create a config on a model card. New configurations include a small 8192-token starter preset with explicit engine-specific settings and optional vision/drafting disabled. Edit its JSON to fit your hardware and model. Existing configurations stay unchanged. Use **Edit Display Name** to set a concise, unique chat selector name; blank restores the original identifier. The preset name, config ID, model path and runtime options stay unchanged. Saving refreshes the chat selector. Old names remain recognized by the local relay for existing sessions; reselect the current name if Hermes requires it.
 5. In chat, choose the corresponding AIO provider and configuration. The engine starts on demand. Model-shaped options must match the chosen runtime.
 
 ### Optional Hugging Face access

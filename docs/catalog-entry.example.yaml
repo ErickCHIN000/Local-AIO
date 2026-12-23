@@ -9,7 +9,7 @@ category: models
 title: Local AIO
 platforms: [windows]
 requires_hermes: ">=1.0.8"
-version: "0.10.0"
+version: "0.10.1"
 known_issues:
   - "Windows only; Strata inference adapter currently supports NemoChonk Nano."
   - "Marketplace approval of runtime downloads and Hermes SDK compatibility is pending."

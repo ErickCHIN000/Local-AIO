@@ -105,6 +105,25 @@ def valid_magic(path,provider):
         return False
 
 
+def starter_options(provider):
+    """Editable defaults for newly created presets only (never migrate old files)."""
+    if provider == "llama-cpp":
+        return {"ctx_size":8192,"gpu_layers":"auto","fit":True,
+                "vram_reserve_mib":6144,"vision":False,"draft":False}
+    if provider == "basalt":
+        return {"max_context":8192,"gpu":0,"max_running":1,
+                "vram_reserve_mib":6144,"ram_reserve_mib":8192,
+                "vision":"off","spec":0}
+    if provider == "strata":
+        # Nano adapter's proven budget/admission defaults, not a low-memory preset.
+        return {"max_context":8192,"vram_gib":17.25,"ram_gib":50,
+                "vision":False,"draft":False,
+                "windows_job_commit_limit_bytes":70000000000,
+                "memory_guard":{"min_free_vram_mib":8192,
+                                "min_free_system_ram_mib":10240,
+                                "min_free_system_commit_mib":10240}}
+    raise ValueError("Unknown model engine.")
+
 class ModelLibrary:
     def __init__(self,settings,hf):
         self.settings=settings
@@ -296,7 +315,7 @@ class ModelLibrary:
             # This is the editable preset document, not a runtime launch config yet.
             atomic_json(path,{"schema_version":1,"config_id":config_id,"name":name,
                               "provider":provider,"model_id":ident,"model_path":row["path"],
-                              "model_files":row["files"],"runtime_options":{}})
+                              "model_files":row["files"],"runtime_options":starter_options(provider)})
         return self.scan(provider)
 
     def set_display_name(self,provider,ident,filename,value):
