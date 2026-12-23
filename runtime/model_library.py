@@ -39,6 +39,30 @@ def slug(value,limit=64):
     return re.sub(r"[^A-Za-z0-9_-]+","-",value).strip("-_")[:limit] or "model"
 
 
+def display_name(value):
+    if not isinstance(value,str):
+        raise ValueError("Display name must be text.")
+    value=value.strip()
+    if value and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,79}",value):
+        raise ValueError("Use 1-80 letters, digits, spaces, or . _ ( ) + -.")
+    return value
+
+
+def legacy_name(model, data):
+    return slug(model["name"],60)+"--"+slug(data["name"],55)+"--"+data["config_id"]
+
+
+def model_names(model,data):
+    legacy=legacy_name(model,data)
+    name=display_name(data.get("display_name","")) or legacy
+    history=data.get("previous_display_names",[])
+    if not isinstance(history,list) or len(history)>64:
+        raise ValueError("Invalid display name history.")
+    names=list(dict.fromkeys([name,legacy,*[display_name(x) for x in history]]))
+    if "" in names:raise ValueError("Empty historical display name.")
+    return name,names
+
+
 def normalized(path):
     return os.path.normcase(str(Path(path).resolve()))
 
@@ -230,7 +254,8 @@ class ModelLibrary:
                     raise ValueError("Model reference does not match.")
                 name=data.get("name")
                 if not isinstance(name,str) or not name.strip():raise ValueError("Missing config name.")
-                result.append({"file":p.name,"name":name,"path":str(p),"valid":True})
+                label=display_name(data.get("display_name",""))
+                result.append({"file":p.name,"name":name,"display_name":label,"path":str(p),"valid":True})
             except (OSError,ValueError,TypeError,AttributeError):
                 result.append({"file":p.name,"name":p.stem,"path":str(p),"valid":False})
         return result
@@ -252,6 +277,38 @@ class ModelLibrary:
             atomic_json(path,{"schema_version":1,"config_id":config_id,"name":name,
                               "provider":provider,"model_id":ident,"model_path":row["path"],
                               "model_files":row["files"],"runtime_options":{}})
+        return self.scan(provider)
+
+    def set_display_name(self,provider,ident,filename,value):
+        if not CONFIG_FILE.fullmatch(filename):raise ValueError("Invalid config file.")
+        value=display_name(value)
+        with self.lock:
+            scan=self.scan(provider)
+            if scan["warnings"]:raise ValueError("Scan is incomplete; reconnect model folders before renaming.")
+            row=next((m for m in scan["models"] if m["id"]==ident),None)
+            if row is None:raise ValueError("Model is missing. Scan its folder again.")
+            path=within(self.settings.data,self.config_dir(row)/filename)
+            if not any(c["valid"] and c["file"]==filename for c in row["configs"]):
+                raise ValueError("Invalid or missing configuration.")
+            data=read_json(path)
+            old=display_name(data.get("display_name",""))
+            if value==old:return scan
+            for model in scan["models"]:
+                for item in model["configs"]:
+                    if not item["valid"] or item["path"]==str(path):continue
+                    other=read_json(Path(item["path"]))
+                    _,aliases=model_names(model,other)
+                    if value and any(value.casefold()==a.casefold() for a in aliases):
+                        raise ValueError("This display name is already used by another configuration.")
+            history=data.get("previous_display_names",[])
+            if not isinstance(history,list):raise ValueError("Invalid display name history.")
+            if old:
+                history=list(dict.fromkeys([*history,old]))
+            if len(history)>64:raise ValueError("Too many previous display names.")
+            data["display_name"]=value
+            data["previous_display_names"]=history
+            model_names(row,data)
+            atomic_json(path,data)
         return self.scan(provider)
 
     def open_folder(self,provider=None,ident=None):

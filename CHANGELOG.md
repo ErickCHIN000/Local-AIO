@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2 - model selector display names
+
+- Set or clear a concise per-config display name directly on the model card. Existing identifiers and prior edited names continue to resolve locally, with duplicate names rejected. Display-name changes leave runtime options unchanged.
+
 ## 0.9.1 — initial public source candidate
 
 Independent security and reliability review before the first public push.

@@ -231,11 +231,11 @@ class Engine:
             return response.status
         finally:conn.close()
     def ensure(self, model):
-        rows=reg["rows"](self.key)
+        rows=reg["rows"](self.key,include_aliases=True)
         if model not in rows:raise ValueError("Saved configuration missing; scan models again.")
         installed=reg["lifecycle"].one(self.key)
         config=rows[model]["config"]
-        fingerprint=hashlib.sha256(json.dumps([installed,config],sort_keys=True).encode()).hexdigest()
+        fingerprint=hashlib.sha256(json.dumps([installed,{k:v for k,v in config.items() if k not in ("display_name","previous_display_names")}],sort_keys=True).encode()).hexdigest()
         with self.lock:
             if self.proc and self.proc.poll() is None and self.fingerprint==fingerprint and self.state=="ready":
                 return self.port,self.plan["backend_model"]

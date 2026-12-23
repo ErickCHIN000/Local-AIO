@@ -127,6 +127,10 @@ class ConfigFileRequest(BaseModel):
     file: str
 
 
+class DisplayNameRequest(ConfigFileRequest):
+    display_name: str
+
+
 class ConfigFolderRequest(BaseModel):
     provider: str | None = None
     model_id: str | None = None
@@ -150,6 +154,11 @@ def unlink_model_folder(body: SourceRequest):
 @router.post("/models/config-create")
 def create_model_config(body: ConfigRequest):
     return model_call(lambda:sync_models(library.create_config(body.provider,body.model_id,body.name)))
+
+
+@router.post("/models/config-display-name")
+def config_display_name(body: DisplayNameRequest):
+    return model_call(lambda:sync_models(library.set_display_name(body.provider,body.model_id,body.file,body.display_name)))
 
 
 @router.post("/models/config-open")

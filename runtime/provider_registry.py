@@ -64,9 +64,10 @@ def set_minutes(key,minutes):
         lm["atomic_json"](PREFERENCES,data)
         return data[key]
 
-def rows(key, scan=None):
+def rows(key, scan=None, include_aliases=False):
     if key not in KEYS: raise ValueError("Unknown engine")
     result={}
+    claimed={}
     for model in (library.scan(key) if scan is None else scan)["models"]:
         if key == "strata" and "nemochonk" not in Path(model["path"]).name.lower():continue
         for item in model["configs"]:
@@ -80,9 +81,16 @@ def rows(key, scan=None):
                 if not isinstance(data.get("runtime_options"),dict):continue
                 ctx=data["runtime_options"].get("max_context",data["runtime_options"].get("ctx_size",{"basalt":8192,"strata":65536,"llama-cpp":32768}[key]))
                 if type(ctx) is not int or ctx<=0:continue
-                label=lm["slug"](model["name"],60)+"--"+lm["slug"](item["name"],55)+"--"+ident
-                result[label]={"config":data,"path":str(path),"name":item["name"],"context_length":ctx}
+                label,aliases=lm["model_names"](model,data)
+                row={"config":data,"path":str(path),"name":item["name"],"context_length":ctx,"aliases":aliases}
             except (ValueError,OSError,TypeError,KeyError,AttributeError):continue
+            for alias in aliases:
+                previous=claimed.get(alias.casefold())
+                if previous is not None and previous!=str(path):
+                    raise ValueError("Duplicate model display name or alias; repair the conflicting configurations.")
+                claimed[alias.casefold()]=str(path)
+            for alias in aliases if include_aliases else [label]:
+                result[alias]=row
     return result
 
 def owns_provider(key, value):
@@ -121,7 +129,7 @@ def sync_engine(store, key, installed, models, warnings):
                     entries = {**previous, **entries}
             default = (old or {}).get("model")
             if default not in entries:
-                default = next(iter(entries), "")
+                default = next((mid for mid,row in models.items() if default in row.get("aliases", [])), next(iter(entries), ""))
             value = {"name": KEYS[key][0], "base_url": base_url(key),
                      "discover_models": False, "api_mode": "chat_completions",
                      "model": default, "models": entries, "request_timeout_seconds": 900,

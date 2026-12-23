@@ -57,7 +57,7 @@ ThreadingHTTPServer(('127.0.0.1',int(sys.argv[1])),H).serve_forever()
  return dict(command=[{sys.executable!r},{str(backend)!r},str(port)],cwd={str(d)!r},env=None,backend_model="native-test",health_path="/health",timeout=15,job_limit_bytes=256*1024**2)
 ''')
         host['ADAPTER']['llama-cpp']=str(adapter)
-        host['reg']['rows']=lambda k:{'test-config':{'config':{'provider':k,'runtime_options':{}}},'test-config-2':{'config':{'provider':k,'runtime_options':{'max_context':1024}}}}
+        host['reg']['rows']=lambda k,include_aliases=False:{'test-config':{'config':{'provider':k,'runtime_options':{}}},'test-config-2':{'config':{'provider':k,'runtime_options':{'max_context':1024}}}}
         host['reg']['lifecycle'].one=lambda k: {'path':str(d)}
         host['reg']['prefs']=lambda:{k:{'idle_unload_minutes':0} for k in host['KEYS']}
         host['ensure_server']('llama-cpp')

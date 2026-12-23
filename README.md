@@ -17,7 +17,7 @@ Installation of a package does not guarantee that every model with its extension
 1. Enable Local AIO in Hermes Desktop's Plugins hub.
 2. Open the Local AIO sidebar page. Choose an engine, select its release and Windows build, and install it explicitly.
 3. Under AIO Settings, set your model locations. Use Model Hub to download a supported format or Scan Models to find existing packs.
-4. Create and edit a config on a model card, then scan again to refresh the chat selector.
+4. Create and edit a config on a model card. Use **Edit Display Name** to set a concise, unique chat selector name; blank restores the original identifier. The preset name, config ID, model path and runtime options stay unchanged. Saving refreshes the chat selector. Old names remain recognized by the local relay for existing sessions; reselect the current name if Hermes requires it.
 5. In chat, choose the corresponding AIO provider and configuration. The engine starts on demand. Model-shaped options must match the chosen runtime.
 
 ### Optional Hugging Face access

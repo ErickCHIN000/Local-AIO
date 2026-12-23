@@ -396,6 +396,8 @@ function LocalModels({provider}) {
   const [folder,setFolder]=useState('')
   const [newFor,setNewFor]=useState('')
   const [configName,setConfigName]=useState('')
+  const [editingDisplay,setEditingDisplay]=useState('')
+  const [displayName,setDisplayName]=useState('')
   const [expanded,setExpanded]=useState({})
   const inputClass='w-full rounded border border-(--ui-stroke-secondary) bg-(--background) px-3 py-2 text-sm text-foreground'
   const btn=(label,onClick,disabled=false,style)=>jsx('button',{type:'button',className:'rounded border border-(--ui-stroke-secondary) px-3 py-2 text-xs hover:bg-(--chrome-action-hover) disabled:opacity-50',onClick,disabled,style,children:label})
@@ -443,6 +445,7 @@ function LocalModels({provider}) {
         await refreshProviderMenu()
         if(action==='link-folder'){setFolder('');setShowLink(false);setNotice('Model folder linked. No files moved.')}
         if(action==='unlink-folder')setNotice('Folder unlinked. Files were not deleted.')
+        if(action==='config-display-name'){setEditingDisplay('');setDisplayName('');setNotice('Display name saved and chat selector refreshed.')}
         if(action==='config-create'){setNewFor('');setConfigName('');setNotice('Config created.')}
         const issue=providerSyncMessage(res.provider_sync,provider)
         if(issue)setError(issue)
@@ -502,10 +505,18 @@ function LocalModels({provider}) {
         model.configs.length?jsx('div',{className:'flex flex-col gap-1',children:model.configs.map(config=>jsxs('div',{className:'flex flex-wrap items-center justify-between gap-2 rounded border border-(--ui-stroke-secondary) p-2 text-xs',children:[
           jsxs('div',{className:'flex flex-col gap-1',children:[
             jsx('span',{className:'font-medium break-all',children:config.name}),
+            config.display_name?jsx('span',{className:'break-all text-(--ui-text-secondary)',children:'Display name: '+config.display_name}):null,
             !config.valid?jsx('span',{style:{color:amber},children:'Invalid JSON or model reference. Open to repair.'}):null,
             jsx('span',{className:'break-all text-(--ui-text-tertiary)',children:config.file})
           ]}),
-          btn('Open JSON',()=>operate('config-open',{provider,model_id:model.id,file:config.file}),locked)
+          jsxs('div',{className:'flex flex-wrap gap-2',children:[
+            btn('Edit Display Name',()=>{setEditingDisplay(model.id+'/'+config.file);setDisplayName(config.display_name||'')},locked||!config.valid),
+            btn('Open JSON',()=>operate('config-open',{provider,model_id:model.id,file:config.file}),locked)
+          ]}),
+          editingDisplay===model.id+'/'+config.file?jsxs('div',{className:'w-full flex flex-col gap-2',children:[
+            jsx('input',{className:inputClass,'aria-label':'Model selector display name',maxLength:80,value:displayName,placeholder:'Leave blank for the original identifier',disabled:locked,onChange:e=>setDisplayName(e.target.value),onKeyDown:e=>{if(e.key==='Enter')operate('config-display-name',{provider,model_id:model.id,file:config.file,display_name:displayName})}}),
+            jsxs('div',{className:'flex gap-2',children:[btn('Save Display Name',()=>operate('config-display-name',{provider,model_id:model.id,file:config.file,display_name:displayName}),locked),btn('Cancel',()=>setEditingDisplay(''),locked)]})
+          ]}):null
         ]},config.file))}):jsx('p',{className:'text-xs text-(--ui-text-tertiary)',children:'No configurations yet.'}),
         jsx('p',{className:'text-xs text-(--ui-text-tertiary)',children:'Configs are listed under the installed engine’s AIO provider. Open JSON to edit runtime options; Scan Models refreshes the chat selector.'})
       ]})

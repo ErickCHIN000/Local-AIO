@@ -154,6 +154,50 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "user-managed"):
             self.engine(installed=False)
 
+    def test_display_name_round_trip_and_compatibility(self):
+        # Real scan/config file in a disposable profile; no engine process.
+        lib=self.g["library"]
+        root=pathlib.Path(lib.settings.get()["effective_paths"]["llama-cpp"])
+        root.mkdir(parents=True,exist_ok=True)
+        (root/"Example.gguf").write_bytes(b"GGUF"+b"0"*32)
+        model=lib.scan("llama-cpp")["models"][0]
+        lib.create_config("llama-cpp",model["id"],"256K preset")
+        lib.create_config("llama-cpp",model["id"],"Other preset")
+        model=lib.scan("llama-cpp")["models"][0]
+        item=next(x for x in model["configs"] if x["name"]=="256K preset")
+        other=next(x for x in model["configs"] if x["name"]=="Other preset")
+        original=self.g["lm"]["read_json"](pathlib.Path(item["path"]))
+        original["runtime_options"]={"ctx_size":262144}
+        self.g["lm"]["atomic_json"](pathlib.Path(item["path"]),original)
+        old=self.g["lm"]["legacy_name"](model,original)
+        self.engine("llama-cpp",models=self.m["rows"]("llama-cpp"))
+        label="Example 256K"
+        lib.set_display_name("llama-cpp",model["id"],item["file"],label)
+        rows=self.m["rows"]("llama-cpp")
+        self.assertIn(label,rows)
+        self.assertNotIn(old,rows)
+        self.assertEqual(rows[label]["context_length"],262144)
+        self.assertEqual(rows[label]["config"]["config_id"],original["config_id"])
+        self.assertEqual(rows[label]["config"]["name"],original["name"])
+        self.assertEqual(rows[label]["config"]["runtime_options"],original["runtime_options"])
+        self.assertEqual(self.m["rows"]("llama-cpp",include_aliases=True)[old]["path"],item["path"])
+        # The current provider default migrates to the new label.
+        self.store.config["providers"]["local-aio-llama-cpp"]["model"]=old
+        self.engine("llama-cpp",models=rows)
+        self.assertEqual(self.store.config["providers"]["local-aio-llama-cpp"]["model"],label)
+        with self.assertRaisesRegex(ValueError,"already used"):
+            lib.set_display_name("llama-cpp",model["id"],other["file"],"example 256k")
+        lib.set_display_name("llama-cpp",model["id"],item["file"],"Example Long")
+        self.assertIn(label,self.m["rows"]("llama-cpp",include_aliases=True))
+        with self.assertRaisesRegex(ValueError,"already used"):
+            lib.set_display_name("llama-cpp",model["id"],other["file"],label)
+        with self.assertRaises(ValueError):
+            lib.set_display_name("llama-cpp",model["id"],item["file"],"bad,chain")
+        lib.set_display_name("llama-cpp",model["id"],item["file"],"")
+        self.assertIn(old,self.m["rows"]("llama-cpp"))
+        self.assertNotIn(label,self.m["rows"]("llama-cpp"))
+        self.assertIn(label,self.m["rows"]("llama-cpp",include_aliases=True))
+
     def test_known_provider_and_exact_endpoint(self):
         find = self.m["find_key"]
         url = self.m["base_url"]("strata")
