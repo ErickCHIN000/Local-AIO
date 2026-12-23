@@ -16,4 +16,4 @@ This release is a public development candidate, not an approved marketplace list
 
 ## 0.9.0 — local marketplace preparation
 
-Official SHA-256-pinned runtime download restrictions, pinned isolated Basalt Python/uv setup, Hermes-managed optional Hugging Face credential, source-only export, platform metadata and marketplace disclosures. Local pre-release passed the installed Hermes validator and its Strata Nano 256K predecessor passed a real HTTP generation/unload smoke test. The subsequent 0.9.1 relay changes were exercised with isolated Jobs and backend fixtures.
+Official SHA-256-pinned runtime download restrictions, pinned isolated Basalt Python/uv setup, Hermes-managed optional Hugging Face credential, source-only export, platform metadata and marketplace disclosures. Local pre-release passed the installed Hermes validator and its Strata Nano 256K predecessor passed a real HTTP generation/unload smoke test. The subsequent 0.9.1 relay changes passed 29 offline regression tests and a real authenticated Strata Nano 256K request with the configured 70 GB job cap, followed by successful unload.

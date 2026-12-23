@@ -10,7 +10,7 @@ Manage local inference without having to operate multiple terminal tools. Local 
 - Compatible-format discovery and download from Hugging Face, existing model scanning, optional sidecar selection, shared or per-engine model paths.
 - Multiple JSON configs for each model, separate AIO entries in Hermes' chat model selector, load on demand, idle unload (15 minutes by default; 0 disables it), and manual unload.
 
-Installation of a package does not guarantee that every model with its extension is supported by the installed engine. Configuration options, compatible architectures, GPU requirements, and available memory still apply. The GUI currently edits configurations as JSON; Basalt and llama.cpp launch plans have been tested, but full model generation via each has not yet been confirmed. Strata Nano 256K was tested over the AIO OpenAI-compatible local relay, including the configured memory guard and unload.
+Installation of a package does not guarantee that every model with its extension is supported by the installed engine. Configuration options, compatible architectures, GPU requirements, and available memory still apply. The GUI currently edits configurations as JSON; Basalt and llama.cpp launch plans have been tested, but full model generation via each has not yet been confirmed. Strata Nano 256K was tested over the hardened v0.9.1 authenticated OpenAI-compatible local relay: a real short generation succeeded under a 70 GB Windows Job cap and the model unloaded cleanly. This is a functional smoke test, not a throughput benchmark.
 
 ## Setup
 
