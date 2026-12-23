@@ -1,5 +1,5 @@
 name: local-aio
-version: "0.10.1"
+version: "0.10.2"
 requires_hermes: ">=1.0.8"
 description: "Independent Local AIO provider hub with Windows runtime installation."
 author: ErickCHIN000

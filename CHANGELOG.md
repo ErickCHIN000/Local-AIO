@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.2 - 32K starter context
+
+- Newly created presets default to 32,768 tokens on all three engines, allowing additional space for Hermes tools and memory. Existing saved configurations remain unchanged; adjust context to the model and hardware.
+
 ## 0.10.1 - editable starter presets
 
 - New presets include a small explicit engine-specific 8K context configuration rather than an empty options object. Optional vision and speculative drafting are off; editable memory/placement settings are supplied. Existing presets are not rewritten.
