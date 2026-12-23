@@ -108,15 +108,15 @@ def valid_magic(path,provider):
 def starter_options(provider):
     """Editable defaults for newly created presets only (never migrate old files)."""
     if provider == "llama-cpp":
-        return {"ctx_size":32768,"gpu_layers":"auto","fit":True,
+        return {"ctx_size":65536,"gpu_layers":"auto","fit":True,
                 "vram_reserve_mib":6144,"vision":False,"draft":False}
     if provider == "basalt":
-        return {"max_context":32768,"gpu":0,"max_running":1,
+        return {"max_context":65536,"gpu":0,"max_running":1,
                 "vram_reserve_mib":6144,"ram_reserve_mib":8192,
                 "vision":"off","spec":0}
     if provider == "strata":
         # Nano adapter's proven budget/admission defaults, not a low-memory preset.
-        return {"max_context":32768,"vram_gib":17.25,"ram_gib":50,
+        return {"max_context":65536,"vram_gib":17.25,"ram_gib":50,
                 "vision":False,"draft":False,
                 "windows_job_commit_limit_bytes":70000000000,
                 "memory_guard":{"min_free_vram_mib":8192,

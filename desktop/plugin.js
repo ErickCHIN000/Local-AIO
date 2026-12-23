@@ -501,7 +501,7 @@ function LocalModels({provider}) {
           ]})
         ]}),
         newFor===model.id?jsxs('div',{className:'flex flex-wrap gap-2 items-center',children:[
-          jsx('p',{className:'w-full text-xs text-(--ui-text-tertiary)',children:provider==='strata'?'Creates a 32K text-only Nano starter using the existing validated memory budget. Adjust the JSON for your hardware.':'Creates a 32K text-only starter with editable memory and offload settings.'}),
+          jsx('p',{className:'w-full text-xs text-(--ui-text-tertiary)',children:provider==='strata'?'Creates a 64K text-only Nano starter using the existing validated memory budget. Adjust the JSON for your hardware; Hermes 1.0.8 requires at least 64,000 tokens.':'Creates a 64K text-only starter with editable memory and offload settings. Hermes 1.0.8 requires at least 64,000 tokens.'}),
           jsx('input',{className:inputClass,id:'aio-config-name-'+model.id,'aria-label':'Config name',value:configName,placeholder:'e.g. Gaming, Long Context, Maximum Offload',disabled:locked,onChange:e=>setConfigName(e.target.value),onKeyDown:e=>{if(e.key==='Enter'&&configName.trim())operate('config-create',{provider,model_id:model.id,name:configName})}}),
           btn('Create Config',()=>operate('config-create',{provider,model_id:model.id,name:configName}),locked||!configName.trim()),
           btn('Cancel',()=>{setNewFor('');setConfigName('')},locked)
@@ -518,7 +518,7 @@ function LocalModels({provider}) {
             btn('Open JSON',()=>operate('config-open',{provider,model_id:model.id,file:config.file}),locked)
           ]}),
           editingDisplay===model.id+'/'+config.file?jsxs('div',{className:'w-full flex flex-col gap-2',children:[
-            jsx('input',{className:inputClass,'aria-label':'Model selector display name',maxLength:80,value:displayName,placeholder:'Leave blank for the original identifier',disabled:locked,onChange:e=>setDisplayName(e.target.value),onKeyDown:e=>{if(e.key==='Enter')operate('config-display-name',{provider,model_id:model.id,file:config.file,display_name:displayName})}}),
+            jsx('input',{className:inputClass,'aria-label':'Model selector display name',maxLength:80,value:displayName,placeholder:'Prefer hyphens over spaces; blank restores original',disabled:locked,onChange:e=>setDisplayName(e.target.value),onKeyDown:e=>{if(e.key==='Enter')operate('config-display-name',{provider,model_id:model.id,file:config.file,display_name:displayName})}}),
             jsxs('div',{className:'flex gap-2',children:[btn('Save Display Name',()=>operate('config-display-name',{provider,model_id:model.id,file:config.file,display_name:displayName}),locked),btn('Cancel',()=>setEditingDisplay(''),locked)]})
           ]}):null
         ]},config.file))}):jsx('p',{className:'text-xs text-(--ui-text-tertiary)',children:'No configurations yet.'}),

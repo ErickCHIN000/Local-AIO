@@ -1,6 +1,6 @@
 # Fresh installation, upgrades and recovery
 
-Local AIO v0.10.2 is a Windows-only development candidate for Hermes Desktop (Hermes core >= 1.0.8). It is not an approved marketplace listing. Linux and macOS do not install or run engines. Model support depends on hardware, memory, GPU driver, installed engine and format. Strata chat currently supports the NemoChonk Nano adapter only.
+Local AIO v0.10.3 is a Windows-only development candidate for Hermes Desktop (Hermes core >= 1.0.8). It is not an approved marketplace listing. Linux and macOS do not install or run engines. Model support depends on hardware, memory, GPU driver, installed engine and format. Strata chat currently supports the NemoChonk Nano adapter only.
 
 ## First install from a reviewed source commit
 
@@ -14,7 +14,7 @@ Local AIO v0.10.2 is a Windows-only development candidate for Hermes Desktop (He
 
     If validation or installation fails, do not bypass the removed-plugin blocklist or security checks. Review the warning; this candidate's known nonpublic Hermes ConfigStore access is required for transactional provider updates. A marketplace listing remains pending.
 4. Open Plugins in Hermes Desktop, inspect Local AIO and enable it. Reopen Desktop if necessary to see its sidebar. Alternatively, `hermes plugins enable local-aio` enables the installed plugin via the CLI.
-5. Open Local AIO. In AIO Settings, choose a shared absolute model folder (default is the profile's `plugin-data/local-aio/models`) or separate model folders by engine. Use Model Hub or Scan Models. Model downloads are explicit; install a supported engine build first. Create a per-model JSON config (new configs include editable 32,768-token starter settings), adjust its memory budgets for your hardware, then choose the corresponding AIO provider and config in a chat. AIO will start the engine on demand.
+5. Open Local AIO. In AIO Settings, choose a shared absolute model folder (default is the profile's `plugin-data/local-aio/models`) or separate model folders by engine. Use Model Hub or Scan Models. Model downloads are explicit; install a supported engine build first. Create a per-model JSON config (new configs include editable 65,536-token starter settings), adjust its memory budgets for your hardware (Hermes 1.0.8 requires at least 64,000 context tokens; avoid spaces in selector names until its picker is fixed), then choose the corresponding AIO provider and config in a chat. AIO will start the engine on demand.
 6. Optional: for gated/private models, accept the publisher's conditions at Hugging Face, then place a read-only token in Local AIO's Hermes-managed plugin settings. Do not put it in a model config JSON. Public models do not need a token.
 
 ## Runtime setup and use

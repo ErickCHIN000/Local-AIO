@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.3 - Hermes-compatible starter context
+
+- Default new presets to 65,536 tokens on all engines to satisfy Hermes 1.0.8's 64,000-token minimum. Existing saved presets are not rewritten.
+- Document and surface the space-free model selector naming workaround for upstream Hermes issue #145363.
+
 ## 0.10.2 - 32K starter context
 
 - Newly created presets default to 32,768 tokens on all three engines, allowing additional space for Hermes tools and memory. Existing saved configurations remain unchanged; adjust context to the model and hardware.

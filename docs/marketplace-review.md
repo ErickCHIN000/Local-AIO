@@ -22,7 +22,7 @@ Draft preparation, not a published listing. The canonical admission rules are [N
 6. Repository source is MIT licensed. Finalize release notes/screenshots and get maintainer review of the updater. Do not publish personal files or real credentials.
 7. Verify the new persistent Hermes plugin-data runtime store on a clean install and migration from an existing version; require both upgrade and uninstall checks before advertising seamless runtime persistence. See the [SDK migration guide](https://hermesagent.com/docs/developer-guide/plugins/sdk-guide).
 
-The included catalog entry is a placeholder template, not an approved listing. The 0.10.2 starter-preset follow-up retains the same compatibility floor and disclosures; revalidate its exact pin for submission.
+The included catalog entry is a placeholder template, not an approved listing. The 0.10.3 starter-preset follow-up retains the same compatibility floor and disclosures; revalidate its exact pin for submission.
 
 ## Evidence and reviewer decision points
 
