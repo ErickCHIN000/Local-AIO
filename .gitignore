@@ -1,0 +1,27 @@
+# Local machine runtime installations are not part of plugin source.
+/llama-cpp/
+/basalt/
+/strata/
+/plugin-data/
+/models/
+/configs/
+/downloads/
+/serve/
+/test-*-temp.py
+__pycache__/
+*.py[cod]
+*.log
+*.aio-part
+*.zip
+*.tar.gz
+*.exe
+*.dll
+*.so
+*.dylib
+*.wasm
+*.basalt
+*.strata
+*.gguf
+.env
+.env.*
+*.key

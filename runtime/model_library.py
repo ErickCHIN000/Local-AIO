@@ -1,0 +1,283 @@
+"""Read-only local model discovery and independent editable config documents."""
+from pathlib import Path, PurePosixPath
+import hashlib
+import json
+import os
+import re
+import subprocess
+import threading
+import uuid
+
+FORMATS={"llama-cpp":"gguf","basalt":"basalt","strata":"strata"}
+MAX_ENTRIES=25000
+IDENT=re.compile(r"[a-f0-9]{32}\Z")
+CONFIG_FILE=re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,95}-[a-f0-9]{12}\.json\Z")
+
+
+def linked(path):
+    return path.is_symlink() or bool(getattr(path.lstat(),"st_file_attributes",0)&0x400)
+
+
+def atomic_json(path,data):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    tmp=path.with_name(path.name+"."+uuid.uuid4().hex+".tmp")
+    try:
+        with tmp.open("x",encoding="utf-8") as out:
+            out.write(json.dumps(data,indent=2,ensure_ascii=False)+"\n")
+        os.replace(tmp,path)
+    finally:
+        if tmp.is_file():tmp.unlink()
+
+
+def read_json(path,limit=512*1024):
+    if linked(path) or path.stat().st_size>limit:
+        raise ValueError("Invalid or oversized AIO JSON file.")
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
+def slug(value,limit=64):
+    return re.sub(r"[^A-Za-z0-9_-]+","-",value).strip("-_")[:limit] or "model"
+
+
+def normalized(path):
+    return os.path.normcase(str(Path(path).resolve()))
+
+
+def within(root,path):
+    root=Path(root).resolve()
+    p=Path(path)
+    if not p.resolve().is_relative_to(root):
+        raise ValueError("Path is outside the configured folder.")
+    # Do not open or write through links within AIO data.
+    rel=p.absolute().relative_to(root.absolute())
+    cur=root
+    for part in rel.parts:
+        cur=cur/part
+        if cur.exists() and linked(cur):
+            raise ValueError("Linked path is not supported.")
+    return p
+
+
+def valid_magic(path,provider):
+    try:
+        if linked(path) or path.stat().st_size<16:
+            return False
+        with path.open("rb") as f: header=f.read(8)
+        if provider=="llama-cpp":return header[:4] in (b"GGUF",b"FUGG")
+        if provider=="basalt":return header==b"BASALTMF"
+        return header.startswith(b"STRATA\0")
+    except OSError:
+        return False
+
+
+class ModelLibrary:
+    def __init__(self,settings,hf):
+        self.settings=settings
+        self.hf=hf
+        self.lock=threading.RLock()
+        self.sources_file=settings.data/"model-sources.json"
+        self.config_root=settings.data/"configs"
+
+    def provider(self,key):
+        if key not in FORMATS:raise ValueError("Unknown model engine.")
+        return key
+
+    def sources(self):
+        with self.lock:
+            if not self.sources_file.is_file():return {k:[] for k in FORMATS}
+            data=read_json(self.sources_file)
+            if not isinstance(data,dict):raise ValueError("Invalid model-sources.json.")
+            result={}
+            for k in FORMATS:
+                rows=data.get(k,[])
+                if not isinstance(rows,list) or any(not isinstance(x,str) or not Path(x).is_absolute() for x in rows):
+                    raise ValueError("Invalid external model folder list.")
+                result[k]=rows[:32]
+            return result
+
+    def add_source(self,provider,folder):
+        self.provider(provider)
+        path=Path(folder.strip().strip('"'))
+        if not path.is_absolute() or not path.is_dir():
+            raise ValueError("Choose an existing absolute model folder.")
+        path=path.resolve()
+        with self.lock:
+            sources=self.sources()
+            if normalized(path) not in {normalized(x) for x in sources[provider]}:
+                if len(sources[provider])>=32:raise ValueError("Too many linked folders.")
+                sources[provider].append(str(path))
+                atomic_json(self.sources_file,sources)
+        return self.scan(provider)
+
+    def remove_source(self,provider,folder):
+        self.provider(provider)
+        # Only unlink the saved reference; never touch the model directory.
+        with self.lock:
+            sources=self.sources()
+            match=next((x for x in sources[provider] if normalized(x)==normalized(folder)),None)
+            if match is None:raise ValueError("Folder is not linked.")
+            sources[provider].remove(match)
+            atomic_json(self.sources_file,sources)
+        return self.scan(provider)
+
+    def receipts(self,provider):
+        found={}
+        folder=self.settings.data/"downloads"
+        if not folder.is_dir():return found
+        for path in list(folder.glob("*.json"))[:10000]:
+            try:
+                data=read_json(path)
+                if data.get("provider")!=provider:continue
+                target=Path(data["target"])
+                if not target.is_absolute():continue
+                for f in data.get("files",[]):
+                    name=f.get("name","")
+                    if not self.hf["safe_name"](name) or not name.lower().endswith("."+FORMATS[provider]):continue
+                    full=target.joinpath(*name.split("/"))
+                    if full.is_file() and full.stat().st_size==f.get("size"):
+                        found[normalized(full)]={"repo":data.get("repo"),"target":str(target)}
+            except (OSError,ValueError,TypeError,KeyError,AttributeError):continue
+        return found
+
+    def scan_root(self,provider,root,warnings):
+        if not root.is_dir():
+            warnings.append("Folder not found: "+str(root));return []
+        root=root.resolve()
+        rows=[]
+        count=0
+        ext="."+FORMATS[provider]
+        def walk_error(exc):
+            warnings.append("Some folders could not be read.")
+        for current, dirs, files in os.walk(root,followlinks=False,onerror=walk_error):
+            parent=Path(current)
+            permitted=[]
+            for d in dirs:
+                try:
+                    if not linked(parent/d):permitted.append(d)
+                except OSError:continue
+            dirs[:]=permitted
+            count+=1+len(files)
+            if count>MAX_ENTRIES:
+                warnings.append("Scan limit reached in "+str(root));break
+            for name in files:
+                if not name.lower().endswith(ext):continue
+                path=parent/name
+                if not valid_magic(path,provider):continue
+                try:
+                    rel=path.relative_to(root).as_posix()
+                    if not self.hf["safe_name"](rel):continue
+                    rows.append({"rfilename":rel,"size":path.stat().st_size})
+                except OSError:continue
+        variants,_,_=self.hf["group_variants"](rows,provider)
+        result=[]
+        for v in variants:
+            files=[root.joinpath(*f["rfilename"].split("/")) for f in v["files"]]
+            key=hashlib.sha256((provider+"|"+normalized(files[0])).encode()).hexdigest()[:32]
+            label=PurePosixPath(v["label"]).stem
+            result.append({"id":key,"provider":provider,"name":label,
+                           "path":str(files[0]),"folder":str(files[0].parent),
+                           "files":[str(f) for f in files],"size":sum(f["size"] for f in v["files"])})
+        return result
+
+    def scan(self,provider):
+        self.provider(provider)
+        folder=self.settings.get()["effective_paths"][provider]
+        links=self.sources()[provider]
+        receipt=self.receipts(provider)
+        roots=[folder,*links]
+        # Include prior AIO downloads if stored outside the current configured folder.
+        for value in receipt.values():
+            target=Path(value["target"]).resolve()
+            if not any(target.is_relative_to(Path(root).resolve()) for root in roots):
+                roots.append(str(target))
+        warnings=[];results={}
+        seen=set()
+        for raw in roots:
+            root=Path(raw)
+            canon=normalized(root)
+            if canon in seen:continue
+            seen.add(canon)
+            for row in self.scan_root(provider,root,warnings):
+                source=receipt.get(normalized(row["path"]))
+                row["source"]="downloaded" if source else "detected"
+                row["repo"]=source.get("repo") if source else None
+                row["configs"]=self.configs(row)
+                results[row["id"]]=row
+        return {"models":sorted(results.values(),key=lambda r:(r["name"].lower(),r["path"].lower())),
+                "folder":folder,"linked_folders":links,"config_root":str(self.config_root),
+                "warnings":list(dict.fromkeys(warnings))}
+
+    def find(self,provider,ident):
+        if not IDENT.fullmatch(ident):raise ValueError("Invalid model identifier.")
+        row=next((x for x in self.scan(provider)["models"] if x["id"]==ident),None)
+        if row is None:raise ValueError("Model is missing. Scan its folder again.")
+        return row
+
+    def config_dir(self,row):
+        folder=self.config_root/row["provider"]/(slug(row["name"],64)+"-"+row["id"][:12])
+        # The data directory is persistent even when runtimes are removed.
+        return within(self.settings.data,folder)
+
+    def configs(self,row):
+        folder=self.config_dir(row)
+        if not folder.is_dir():return []
+        result=[]
+        for p in sorted(folder.glob("*.json"),key=lambda p:p.name.lower()):
+            if not CONFIG_FILE.fullmatch(p.name):continue
+            try:
+                data=read_json(p)
+                if data.get("model_id")!=row["id"] or data.get("provider")!=row["provider"]:
+                    raise ValueError("Model reference does not match.")
+                name=data.get("name")
+                if not isinstance(name,str) or not name.strip():raise ValueError("Missing config name.")
+                result.append({"file":p.name,"name":name,"path":str(p),"valid":True})
+            except (OSError,ValueError,TypeError,AttributeError):
+                result.append({"file":p.name,"name":p.stem,"path":str(p),"valid":False})
+        return result
+
+    def create_config(self,provider,ident,name):
+        row=self.find(provider,ident)
+        name=name.strip()
+        if not name or len(name)>80 or any(ord(c)<32 for c in name):
+            raise ValueError("Enter a config name (1–80 characters).")
+        with self.lock:
+            existing=self.configs(row)
+            if any(x["name"].casefold()==name.casefold() for x in existing):
+                raise ValueError("A config with this name already exists for this model.")
+            folder=self.config_dir(row)
+            folder.mkdir(parents=True,exist_ok=True)
+            config_id=uuid.uuid4().hex[:12]
+            path=within(self.settings.data,folder/(slug(name,64)+"-"+config_id+".json"))
+            # This is the editable preset document, not a runtime launch config yet.
+            atomic_json(path,{"schema_version":1,"config_id":config_id,"name":name,
+                              "provider":provider,"model_id":ident,"model_path":row["path"],
+                              "model_files":row["files"],"runtime_options":{}})
+        return self.scan(provider)
+
+    def open_folder(self,provider=None,ident=None):
+        if provider is None and ident is None:
+            path=within(self.settings.data,self.config_root)
+        elif provider and ident:
+            path=self.config_dir(self.find(provider,ident))
+        else:
+            raise ValueError("Invalid config folder request.")
+        path.mkdir(parents=True,exist_ok=True)
+        self.show_folder(path)
+        return {"opened":True,"path":str(path)}
+
+    def open_config(self,provider,ident,filename):
+        if not CONFIG_FILE.fullmatch(filename):raise ValueError("Invalid config file.")
+        row=self.find(provider,ident)
+        path=within(self.settings.data,self.config_dir(row)/filename)
+        if not path.is_file():raise ValueError("Config file is missing.")
+        self.show_json(path)
+        return {"opened":True,"path":str(path)}
+
+    def show_folder(self,path):
+        os.startfile(str(path))
+
+    def show_json(self,path):
+        # Open a text editor rather than execute config contents or shell strings.
+        notepad=Path(os.environ.get("SystemRoot",r"C:\Windows"))/"System32"/"notepad.exe"
+        subprocess.Popen([str(notepad),str(path)],shell=False,env={k:v for k,v in os.environ.items() if k.upper() in {"SYSTEMROOT","WINDIR","SYSTEMDRIVE","PATH","COMSPEC","TEMP","TMP","USERPROFILE","HOMEDRIVE","HOMEPATH","APPDATA","LOCALAPPDATA","PROGRAMDATA","PROGRAMFILES","PROGRAMFILES(X86)"}})
+

@@ -1,0 +1,20 @@
+name: local-aio
+version: "0.9.1"
+requires_hermes: ">=1.0.8"
+description: "Independent Local AIO provider hub with Windows runtime installation."
+author: ErickCHIN000
+kind: standalone
+provides_hooks:
+  - pre_api_request
+optional_env:
+  - name: LOCAL_AIO_HF_TOKEN
+    description: "Optional read-only Hugging Face access token for private or gated model downloads."
+    secret: true
+    url: https://huggingface.co/settings/tokens
+config_schema:
+  huggingface_token:
+    type: secret
+    env: LOCAL_AIO_HF_TOKEN
+    required: false
+    label: Hugging Face access token (optional)
+    description: "Use a read-only token for private or gated models. Leave blank to browse and download anonymous public models. Existing Hugging Face CLI credentials are not read."
