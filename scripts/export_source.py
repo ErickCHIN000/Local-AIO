@@ -3,9 +3,9 @@ from pathlib import Path
 import argparse, shutil
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXED = ("__init__.py", "plugin.yaml", "README.md", "SECURITY.md", "CHANGELOG.md", ".gitignore",
+FIXED = ("__init__.py", "plugin.yaml", "README.md", "LICENSE", "SECURITY.md", "CHANGELOG.md", ".gitignore",
          "dashboard/manifest.json", "dashboard/plugin_api.py", "desktop/plugin.js",
-         "docs/catalog-entry.example.yaml", "docs/marketplace-review.md", "scripts/export_source.py")
+         "docs/catalog-entry.example.yaml", "docs/marketplace-review.md", "docs/install.md", "scripts/export_source.py")
 
 def export(destination):
     destination = Path(destination).resolve()

@@ -140,6 +140,9 @@ function Runtime({provider}) {
         installed.length?jsxs('div',{className:'flex flex-wrap items-center gap-2',children:[
           btn('Update',()=>operate('update'),active||busy||installed.length!==1,'',pendingUpdate?{backgroundColor:amber,color:'#221600',borderColor:amber,fontWeight:700}:undefined),
           pendingUpdate?jsx('span',{className:'text-xs',style:{color:amber},children:'Available: '+updateInfo.tag}):null,
+          status?.storage==='legacy'?btn('Move Runtime to Persistent Storage',()=>operate('migrate'),active||busy||installed.length!==1):null,
+          status?.storage==='legacy'?jsx('p',{className:'w-full text-xs',style:{color:amber},children:'Move this legacy runtime before replacing or updating the plugin. The model and config folders are not moved.'}):null,
+          status?.storage==='persistent'?jsx('span',{className:'text-xs text-(--ui-text-tertiary)',children:'Stored in Hermes plugin data'}):null,
           btn('Uninstall',()=>setConfirmUninstall(true),active||busy,'text-red-500'),
           confirmUninstall?jsxs('div',{className:'w-full text-xs flex flex-col gap-2',children:[
             jsx('span',{children:'Remove the AIO-installed runtime files? Other providers, models and separate installations are untouched.'}),
@@ -506,7 +509,7 @@ function LocalModels({provider}) {
           jsxs('div',{className:'flex flex-col gap-1',children:[
             jsx('span',{className:'font-medium break-all',children:config.name}),
             config.display_name?jsx('span',{className:'break-all text-(--ui-text-secondary)',children:'Display name: '+config.display_name}):null,
-            !config.valid?jsx('span',{style:{color:amber},children:'Invalid JSON or model reference. Open to repair.'}):null,
+            !config.valid?jsx('span',{style:{color:amber},children:config.error||'Invalid JSON or model reference. Open to repair.'}):null,
             jsx('span',{className:'break-all text-(--ui-text-tertiary)',children:config.file})
           ]}),
           jsxs('div',{className:'flex flex-wrap gap-2',children:[

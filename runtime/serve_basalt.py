@@ -60,7 +60,7 @@ def _inst(root, install):
 
 
 def _options(raw):
-    if not isinstance(raw, dict):
+    if not isinstance(raw, dict) or any(not isinstance(k, str) for k in raw):
         raise ValueError("Basalt runtime_options must be an object.")
     opts = {}
     for k, v in raw.items():
@@ -83,10 +83,10 @@ def _translate(raw):
     gpu = o.pop("gpu", 0)
     if type(gpu) is int:
         gpu = str(_int(gpu, "gpu", 0, 63))
-    if not isinstance(gpu, str) or not re.fullmatch(r"(?:[0-9]{1,2})(?:,[0-9]{1,2})*", gpu):
+    if not isinstance(gpu, str) or len(gpu)>191 or not re.fullmatch(r"(?:[0-9]{1,2})(?:,[0-9]{1,2})*", gpu):
         raise ValueError("Basalt gpu must be a GPU index or comma-separated GPU indices.")
     ids = [int(g) for g in gpu.split(",")]
-    if len(ids) != len(set(ids)) or any(g > 63 for g in ids):
+    if len(ids) > 64 or len(ids) != len(set(ids)) or any(g > 63 for g in ids):
         raise ValueError("Basalt GPU indices must be distinct and in 0..63.")
     entry["gpu"] = ",".join(map(str, ids))
     if len(ids) > 1:
@@ -114,7 +114,7 @@ def _translate(raw):
     entry["vision"] = vision
 
     for key, bounds in {
-        "spec": (0, 128), "max_running": (1, 64),
+        "spec": (0, 128), "max_running": (1, 1),
         "vram_reserve_mib": (0, 1_048_576), "ram_reserve_mib": (0, 16_777_216),
         "kv_resident": (0, 2_097_152), "mtp_window": (0, 2_097_152),
         "draft_experts": (-1, 128), "prompt_cache": (0, 65536),
@@ -161,22 +161,45 @@ def _translate(raw):
     return entry, job, min_free
 
 
-def build(root: Path, install: dict, config: dict, port: int, work: Path) -> dict:
-    """Build a single-model start plan; never launch or load the model here."""
-    port = _int(port, "port", 1024, 65535)
+def _validated(config):
+    """Validate paths and option translation without any runtime side effects."""
     if config.get("provider") != "basalt":
         raise ValueError("The preset does not belong to Basalt.")
-    model = Path(config["model_path"])
+    raw = config.get("model_path")
+    if not isinstance(raw, str) or raw.startswith(("\\", "//")):
+        raise ValueError("Basalt requires a local absolute model path.")
+    model = Path(raw)
     if not model.is_absolute() or not model.is_file() or model.suffix.lower() != ".basalt":
         raise ValueError("Basalt preset must reference an existing absolute .basalt model.")
+    if ".." in model.parts or any(p.is_symlink() or getattr(p.lstat(), "st_file_attributes", 0)&0x400 for p in (model, *model.parents)):
+        raise ValueError("Basalt model paths cannot contain links.")
+    files = config.get("model_files", [raw])
+    if files != [raw]:
+        raise ValueError("Basalt AIO currently supports single-file model packs.")
+    if model.stat().st_size < 16:
+        raise ValueError("Incomplete Basalt model container.")
     with model.open("rb") as f:
         if f.read(8) != b"BASALTMF":
             raise ValueError("Not a recognized Basalt model container.")
     cfg_id = config.get("config_id")
     if not isinstance(cfg_id, str) or not re.fullmatch(r"[a-f0-9]{12}", cfg_id):
         raise ValueError("Invalid AIO config ID.")
-    alias = "aio-" + cfg_id
     options, job, min_free = _translate(config.get("runtime_options", {}))
+    return model, cfg_id, options, job, min_free
+
+
+def validate_config(config, root=None, install=None):
+    parsed = _validated(config)
+    if install is not None:
+        _inst(root, install)
+    return parsed[2]["max-context"]
+
+
+def build(root: Path, install: dict, config: dict, port: int, work: Path) -> dict:
+    """Build a single-model start plan; never launch or load the model here."""
+    port = _int(port, "port", 1024, 65535)
+    model, cfg_id, options, job, min_free = _validated(config)
+    alias = "aio-" + cfg_id
     server, cwd, py = _inst(root, install)
     native = {
         "server": {

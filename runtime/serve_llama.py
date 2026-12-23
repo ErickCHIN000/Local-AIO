@@ -83,15 +83,14 @@ def _layers(value, label):
     return str(_integer(value, label, 0, 10000))
 
 
-def build(root, install, config, port, work):
-    """Return a validated process plan; never launch or load a model here."""
-    exe, variant = _server(root, install)
+def _plan(config, port, exe, variant):
+    """Parse the preset and construct its plan without writes or runtime discovery."""
     port = _integer(port, "Backend port", 1024, 65535)
     first = _model_files(config.get("model_path"), config.get("model_files"))
-    if config.get("provider") not in (None, "llama-cpp"):
+    if config.get("provider") != "llama-cpp":
         raise ValueError("This is not a llama.cpp config.")
     opts = config.get("runtime_options", {})
-    if not isinstance(opts, dict):
+    if not isinstance(opts, dict) or any(not isinstance(key,str) for key in opts):
         raise ValueError("Runtime options must be a JSON object.")
     allowed = {
         "max_context", "ctx_size", "gpu_layers", "n_gpu_layers", "threads", "threads_batch",
@@ -138,6 +137,8 @@ def build(root, install, config, port, work):
             if not isinstance(value, str) or value not in KV_TYPES:
                 raise ValueError(f"Unsupported {key}: {value}")
             cmd += [flag, value]
+    if "mmproj" in opts and isinstance(opts.get("vision"), dict):
+        raise ValueError("Select the vision projector in either vision.path or mmproj, not both.")
     vision = opts.get("vision", False)
     if isinstance(vision, dict):
         if set(vision) - {"enabled", "path"}:
@@ -157,14 +158,16 @@ def build(root, install, config, port, work):
     else:
         cmd += ["--no-mmproj-auto"]
     draft = opts.get("draft")
-    if draft not in (None, False):
+    if draft is not None and draft is not False:
         if not isinstance(draft, dict) or set(draft) - {"type", "path", "tokens", "gpu_layers"}:
             raise ValueError("Draft options are type, path, tokens and gpu_layers.")
+        if not isinstance(draft.get("type", "simple"), str):
+            raise ValueError("Draft type must be text.")
         mode = {"simple": "draft-simple", "mtp": "draft-mtp", "eagle3": "draft-eagle3",
                 "draft-simple": "draft-simple", "draft-mtp": "draft-mtp", "draft-eagle3": "draft-eagle3"}.get(draft.get("type", "simple"))
         if not mode:
             raise ValueError("Unsupported draft type.")
-        if draft.get("path"):
+        if draft.get("path") is not None:
             drafter = _model_files(draft["path"])
             if drafter == first:
                 raise ValueError("Draft GGUF must be a separate file.")
@@ -194,10 +197,22 @@ def build(root, install, config, port, work):
     # Strip them; the config and AIO are the sole source of arguments.
     env = {k: v for k, v in os.environ.items()
            if not k.upper().startswith("LLAMA_ARG_") and k.upper() != "LLAMA_API_KEY"}
-    plan = {"command": cmd, "cwd": str(exe.parent), "env": env, "backend_model": alias,
+    plan = {"context_length": ctx, "command": cmd, "cwd": str(exe.parent), "env": env, "backend_model": alias,
             "health_path": "/health", "timeout": 360.0, "job_limit_bytes": job_limit,
             "min_free_vram_mib": min_vram}
     for key in ("min_free_system_ram_mib", "min_free_system_commit_mib"):
         if key in guard:
             plan[key] = _integer(guard[key], key, 0, 1048576)
     return plan
+
+
+def validate_config(config, root=None, install=None):
+    """Validate the same options and sidecars as build, without runtime discovery."""
+    exe, variant = _server(root, install) if install is not None else (Path("llama-server.exe"), "")
+    return _plan(config, 1024, exe, variant)["context_length"]
+
+
+def build(root, install, config, port, work):
+    """Return a validated process plan; never launch or load a model here."""
+    exe, variant = _server(root, install)
+    return _plan(config, port, exe, variant)

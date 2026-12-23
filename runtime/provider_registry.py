@@ -64,26 +64,30 @@ def set_minutes(key,minutes):
         lm["atomic_json"](PREFERENCES,data)
         return data[key]
 
-def rows(key, scan=None, include_aliases=False):
+def rows(key, scan=None, include_aliases=False, install=None, diagnostics=None):
     if key not in KEYS: raise ValueError("Unknown engine")
     result={}
     claimed={}
     for model in (library.scan(key) if scan is None else scan)["models"]:
         if key == "strata" and "nemochonk" not in Path(model["path"]).name.lower():continue
         for item in model["configs"]:
-            if not item["valid"]:continue
+            if not item["valid"]:
+                if diagnostics is not None:
+                    diagnostics.append(f"{item.get('name','Configuration')}: {item.get('error','Invalid configuration')}")
+                continue
             try:
                 path=Path(item["path"])
                 data=lm["read_json"](path)
                 ident=data.get("config_id")
                 if not isinstance(ident,str) or not re.fullmatch(r"[a-f0-9]{12}",ident):continue
                 if data.get("schema_version")!=1 or data.get("model_path")!=model["path"] or data.get("model_files")!=model["files"]:continue
-                if not isinstance(data.get("runtime_options"),dict):continue
-                ctx=data["runtime_options"].get("max_context",data["runtime_options"].get("ctx_size",{"basalt":8192,"strata":65536,"llama-cpp":32768}[key]))
-                if type(ctx) is not int or ctx<=0:continue
+                ctx=library.validate_profile(model,data,path,install=install,adapter_root=lifecycle.adapter_root(key,install) if install is not None else None)
                 label,aliases=lm["model_names"](model,data)
                 row={"config":data,"path":str(path),"name":item["name"],"context_length":ctx,"aliases":aliases}
-            except (ValueError,OSError,TypeError,KeyError,AttributeError):continue
+            except (ValueError,OSError,TypeError,KeyError,AttributeError) as exc:
+                if diagnostics is not None:
+                    diagnostics.append(f"{item.get('name','Configuration')}: {str(exc) or type(exc).__name__}")
+                continue
             for alias in aliases:
                 previous=claimed.get(alias.casefold())
                 if previous is not None and previous!=str(path):
@@ -187,12 +191,15 @@ def sync(ensure_relay):
                 warnings = scan.get("warnings", []) if scan else []
                 if warnings:
                     record["warnings"] = warnings
-                models = rows(key, scan) if installed else {}
+                diagnostics=[]
+                models = rows(key, scan, install=installed_rows[0], diagnostics=diagnostics) if installed else {}
+                if diagnostics:
+                    record["warnings"]=[*warnings,*diagnostics[:20]]
                 if key == "strata" and scan and any(
                     "nemochonk" not in Path(model["path"]).name.lower() and model.get("configs")
                     for model in scan["models"]
                 ):
-                    record["warnings"] = [*warnings, "Non-Nano Strata configs are saved but not registered; the adapter supports NemoChonk only."]
+                    record["warnings"] = [*record.get("warnings",warnings), "Non-Nano Strata configs are saved but not registered; the adapter supports NemoChonk only."]
                 record["configs"] = sync_engine(store, key, installed, models, warnings)
             except Exception as exc:
                 # One broken engine/config must not block independent providers.

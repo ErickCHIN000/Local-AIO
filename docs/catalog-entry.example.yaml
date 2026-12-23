@@ -6,9 +6,13 @@ description: "Windows local inference hub: manage llama.cpp, Basalt and Strata r
 maintainer: ErickCHIN000
 tier: community
 category: models
+title: Local AIO
 platforms: [windows]
 requires_hermes: ">=1.0.8"
-version: "0.9.1"
+version: "0.10.0"
+known_issues:
+  - "Windows only; Strata inference adapter currently supports NemoChonk Nano."
+  - "Marketplace approval of runtime downloads and Hermes SDK compatibility is pending."
 capabilities:
   provides_tools: []
   provides_hooks: [pre_api_request]

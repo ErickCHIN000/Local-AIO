@@ -2,19 +2,24 @@
 
 Manage local inference without having to operate multiple terminal tools. Local AIO is an independent, Windows-first Hermes Desktop plugin. It complements Hermes' built-in Local Models feature with per-engine release selection, model storage management, and multiple editable configurations per model.
 
+**v0.10.0 release candidate (public development source, not a Hermes marketplace listing).** Windows only; requires Hermes core 1.0.8 or later and Hermes Desktop. Fresh engine installs may download several gigabytes before model weights. A supported GPU/driver and sufficient RAM, VRAM and disk space are required by the selected engine/model.
+
 ## Current support
 
 - **llama.cpp:** Windows release selection (including prereleases and matching CUDA runtime), GGUF models and split files.
 - **Basalt:** official Windows releases, Basalt model packs.
 - **Strata:** official Windows control and shape-specific engine builds, Strata packs; the current inference adapter supports NemoChonk Nano. Other shapes require adapter work.
 - Compatible-format discovery and download from Hugging Face, existing model scanning, optional sidecar selection, shared or per-engine model paths.
+- Read-only preset validation against model files, option types/ranges and installed engine receipts; invalid presets are excluded from provider registration and display an actionable error.
 - Multiple JSON configs for each model, separate AIO entries in Hermes' chat model selector, load on demand, idle unload (15 minutes by default; 0 disables it), and manual unload.
 
-Installation of a package does not guarantee that every model with its extension is supported by the installed engine. Configuration options, compatible architectures, GPU requirements, and available memory still apply. The GUI currently edits configurations as JSON; Basalt and llama.cpp launch plans have been tested, but full model generation via each has not yet been confirmed. Strata Nano 256K was tested over the hardened v0.9.1 authenticated OpenAI-compatible local relay: a real short generation succeeded under a 70 GB Windows Job cap and the model unloaded cleanly. This is a functional smoke test, not a throughput benchmark.
+Installation of a package does not guarantee that every model with its extension is supported by the installed engine. Configuration options, compatible architectures, GPU requirements, and available memory still apply. The GUI edits configurations as JSON. Authenticated local relay smoke tests generated a correct short response and unloaded cleanly for Qwen4-35B-A3B (8K configured context) using Basalt 0.10.0 and llama.cpp b13638 CUDA 13.5. The Strata Nano 256K-configured smoke previously passed under a 70 GB Windows Job cap. These tests confirm specific model/runtime combinations, not every model, actual full-context performance, or a fresh marketplace install.
 
 ## Setup
 
-1. Enable Local AIO in Hermes Desktop's Plugins hub.
+For a first install from this repository, use the reviewed release commit, not an arbitrary moving branch. See [fresh installation and updates](docs/install.md) for exact pinned CLI installation and recovery instructions. AIO will not appear in the marketplace until Nous approves a catalog entry.
+
+1. Install Local AIO as described there, then enable it in Hermes Desktop's Plugins hub.
 2. Open the Local AIO sidebar page. Choose an engine, select its release and Windows build, and install it explicitly.
 3. Under AIO Settings, set your model locations. Use Model Hub to download a supported format or Scan Models to find existing packs.
 4. Create and edit a config on a model card. Use **Edit Display Name** to set a concise, unique chat selector name; blank restores the original identifier. The preset name, config ID, model path and runtime options stay unchanged. Saving refreshes the chat selector. Old names remain recognized by the local relay for existing sessions; reselect the current name if Hermes requires it.
@@ -28,7 +33,7 @@ Public models work anonymously. For private or gated models, accept any required
 
 Install/update buttons manage third-party inference tools, not plugin code. The plugin itself only updates through Hermes' normal plugin mechanism. The release installer accepts official upstream artifacts with verified SHA-256, refuses missing/invalid hashes, validates permitted origins, and extracts only safe members. Installer work and download receipts are local; source releases do not include downloaded executables, DLLs, Python environments, models, or bytecode.
 
-Source-only distribution excludes the existing local install directories. The current developer installation keeps receipt-owned runtimes under the plugin's engine directories; model/config/settings data lives in Hermes plugin-data or the user's selected model directory. A catalog update can replace the plugin source tree, so installed engines may need to be reinstalled until the runtime store is migrated. Model and configuration files are not removed by runtime uninstall. Strata packs outside the verified Nano family can be downloaded, but are not registered as runnable presets.
+Source-only distribution excludes local runtime installations. Model/config/settings data lives in Hermes plugin-data or the user's selected model directory. New runtime installs live in `plugin-data/local-aio/runtimes`, separate from the replaceable plugin source. Legacy installations can migrate from the runtime card after a source-only developer update; see the [upgrade checklist](docs/install.md) before replacing an older plugin tree. Model and configuration files are not removed by runtime uninstall. Strata packs outside the verified Nano family can be downloaded, but are not registered as runnable presets.
 
 ## Privacy, permissions and limitations
 
@@ -39,7 +44,7 @@ Source-only distribution excludes the existing local install directories. The cu
 - Local inference uses subprocesses launched from verified AIO installations under Windows Job Objects. The loopback OpenAI-compatible relay requires an AIO-generated per-provider bearer credential supplied through the registered Hermes custom provider. Foreign browser origins and invalid Host/Content-Type are rejected. The relay reserves and authenticates listeners on ports 18281–18283 before registering providers; the backend connection must belong to an owned Windows Job. Runtime operations and inference share a local operation lease. These protections do not make the app a sandbox against malicious software running as the same user. The supervisor removes its own child trees on unload, failure or gateway exit. It does not kill unrelated processes. The separate v2 runtime-control key is randomly generated with owner-restricted permissions. Local administrative proof uses challenge/HMAC; the raw key is not transmitted or stored in provider config. The purpose-derived local inference credential is stored in the AIO provider entry; it is not a cloud vendor credential. Never share user configuration files.
 - Runtime children receive an allowlisted OS/runtime environment rather than the parent's complete credential environment. No telemetry is sent by AIO. Download and launch are explicit user actions; idle unloading is configurable.
 - Single active Hermes profile and Windows only; Linux/macOS are unsupported. The legacy Hermes pre-request hook is fail-open; provider registration authenticates the listener first, but protection against hostile same-user local processes and stale session endpoints requires a provider-owned transport (future Hermes SDK). Independent Windows instances must not share the same AIO ports. Do not expose the local server to the network.
-- Third-party engine licenses and model licenses apply to their respective downloads. AIO's own project license has not yet been selected; public source does not itself grant an open-source license. AIO is not affiliated with the upstream engine projects or Nous Research.
+- Third-party engine licenses and model licenses apply to their respective downloads. AIO source is licensed under the [MIT License](LICENSE); this does not change the licenses of downloaded third-party software or models. AIO is not affiliated with the upstream engine projects or Nous Research.
 
 ## Development
 
@@ -53,6 +58,7 @@ Run isolated regression tests in the source checkout (Windows-only tests skip on
 
 Validate that source-only directory with the installed Hermes CLI:
 
+    hermes plugins validate <source-only-folder> --json
     hermes plugins validate <source-only-folder> --install-deps
 
 Read [marketplace-review.md](docs/marketplace-review.md) before making a catalog PR. Additional engine integrations should have their own installer/format/launch adapter and tests; possible future targets include Project Maya and TabbyAPI/ExLlamaV3. WSL-dependent backends are out of scope for now.

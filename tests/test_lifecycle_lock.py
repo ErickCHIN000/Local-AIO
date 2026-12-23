@@ -14,6 +14,7 @@ class InstallerError(Exception):
     pass
 
 class Idle:
+    def installed(self, root=None):return []
     def status(self):
         return {"installed": [], "job": {"state":"idle"}}
 
@@ -23,7 +24,7 @@ class LifecycleLeaseTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.data=Path(self.temp.name).resolve()
         self.job={"state":"idle"}
-        self.status=lambda:{"installed":[{"path":"fixture"}],"job":dict(self.job)}
+        self.status=lambda root=None:{"installed":[{"path":"fixture"}],"job":dict(self.job)}
         self.lifecycle=Lifecycle(ROOT,{"InstallerError":InstallerError,
             "require_windows":lambda:None,"status":self.status,
             "update_job":lambda **v:self.job.update(v)},{"strata":Idle(),"basalt":Idle()},data=self.data)

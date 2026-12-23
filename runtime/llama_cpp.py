@@ -264,8 +264,15 @@ def safe_directory(path, base):
             item.is_symlink() or getattr(item.lstat(), "st_file_attributes", 0) & 0x400
         ):
             raise InstallerError("Installation directory contains a linked path.")
-        if item == base:
-            break
+
+
+def receipt_hashes(data):
+    """Only known installer receipts with archive SHA-256 metadata are owned."""
+    hashes = data.get("sha256")
+    return (isinstance(hashes, dict) and data.get("asset") in hashes and
+            all(isinstance(k, str) and re.fullmatch(r"[A-Za-z0-9._+-]+", k) and
+                isinstance(v, str) and re.fullmatch(r"[a-fA-F0-9]{64}", v)
+                for k, v in hashes.items()))
 
 
 def installed(root=ROOT):
@@ -278,6 +285,13 @@ def installed(root=ROOT):
             if marker.is_symlink() or getattr(marker.lstat(), "st_file_attributes", 0) & 0x400:
                 continue
             data = json.loads(marker.read_text(encoding="utf-8"))
+            build = BUILD.fullmatch(data["asset"])
+            cudart = data["cudart"]
+            if (not build or type(cudart) is not bool or data["tag"] != marker.parent.parent.name or
+                    not TAG.fullmatch(data["tag"]) or marker.parent.name != build[2] + ("-with-cudart" if cudart else "") or
+                    (cudart and not build[2].startswith("cuda-")) or
+                    not receipt_hashes(data)):
+                continue
             rel = Path(data["server"])
             if rel.is_absolute() or ".." in rel.parts:
                 continue
@@ -296,10 +310,10 @@ def update_job(**changes):
         JOB.update(changes)
 
 
-def status():
+def status(root=ROOT):
     with LOCK:
         state = dict(JOB)
-    return {"installed": installed(), "job": state}
+    return {"installed": installed(root), "job": state}
 
 
 def pinned_asset(asset):

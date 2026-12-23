@@ -59,6 +59,7 @@ ThreadingHTTPServer(('127.0.0.1',int(sys.argv[1])),H).serve_forever()
         host['ADAPTER']['llama-cpp']=str(adapter)
         host['reg']['rows']=lambda k,include_aliases=False:{'test-config':{'config':{'provider':k,'runtime_options':{}}},'test-config-2':{'config':{'provider':k,'runtime_options':{'max_context':1024}}}}
         host['reg']['lifecycle'].one=lambda k: {'path':str(d)}
+        host['reg']['lifecycle'].adapter_root=lambda k,row: d
         host['reg']['prefs']=lambda:{k:{'idle_unload_minutes':0} for k in host['KEYS']}
         host['ensure_server']('llama-cpp')
         port=host['KEYS']['llama-cpp'][1]

@@ -4,12 +4,14 @@ import hashlib
 import json
 import os
 import re
+import runpy
 import subprocess
 import threading
 import uuid
 
 FORMATS={"llama-cpp":"gguf","basalt":"basalt","strata":"strata"}
 MAX_ENTRIES=25000
+validate_preset=runpy.run_path(str(Path(__file__).resolve().parent/"preset_validation.py"))["validate"]
 IDENT=re.compile(r"[a-f0-9]{32}\Z")
 CONFIG_FILE=re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,95}-[a-f0-9]{12}\.json\Z")
 
@@ -32,7 +34,16 @@ def atomic_json(path,data):
 def read_json(path,limit=512*1024):
     if linked(path) or path.stat().st_size>limit:
         raise ValueError("Invalid or oversized AIO JSON file.")
-    return json.loads(path.read_text(encoding="utf-8-sig"))
+    def object_pairs(pairs):
+        result={}
+        for key,value in pairs:
+            if key in result:raise ValueError("Duplicate JSON key: "+key)
+            result[key]=value
+        return result
+    def invalid_constant(value):
+        raise ValueError("Non-finite JSON number: "+value)
+    return json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=object_pairs,
+                      parse_constant=invalid_constant)
 
 
 def slug(value,limit=64):
@@ -242,29 +253,38 @@ class ModelLibrary:
         # The data directory is persistent even when runtimes are removed.
         return within(self.settings.data,folder)
 
+    def validate_profile(self,row,data,path=None,install=None,adapter_root=None):
+        if path is not None:
+            within(self.settings.data,Path(path))
+        context=validate_preset(row,data,path,install,adapter_root)
+        model_names(row,data)
+        return context
+
     def configs(self,row):
         folder=self.config_dir(row)
         if not folder.is_dir():return []
         result=[]
         for p in sorted(folder.glob("*.json"),key=lambda p:p.name.lower()):
             if not CONFIG_FILE.fullmatch(p.name):continue
+            name=p.stem
             try:
                 data=read_json(p)
-                if data.get("model_id")!=row["id"] or data.get("provider")!=row["provider"]:
-                    raise ValueError("Model reference does not match.")
-                name=data.get("name")
-                if not isinstance(name,str) or not name.strip():raise ValueError("Missing config name.")
+                if isinstance(data,dict) and isinstance(data.get("name"),str):
+                    name=data["name"]
+                context=self.validate_profile(row,data,p)
                 label=display_name(data.get("display_name",""))
-                result.append({"file":p.name,"name":name,"display_name":label,"path":str(p),"valid":True})
-            except (OSError,ValueError,TypeError,AttributeError):
-                result.append({"file":p.name,"name":p.stem,"path":str(p),"valid":False})
+                result.append({"file":p.name,"name":name,"display_name":label,"path":str(p),
+                               "valid":True,"context_length":context})
+            except (OSError,ValueError,TypeError,KeyError,AttributeError,OverflowError) as exc:
+                result.append({"file":p.name,"name":name,"path":str(p),"valid":False,
+                               "error":str(exc) or "Invalid saved configuration."})
         return result
 
     def create_config(self,provider,ident,name):
         row=self.find(provider,ident)
         name=name.strip()
         if not name or len(name)>80 or any(ord(c)<32 for c in name):
-            raise ValueError("Enter a config name (1–80 characters).")
+            raise ValueError("Enter a config name (1â€“80 characters).")
         with self.lock:
             existing=self.configs(row)
             if any(x["name"].casefold()==name.casefold() for x in existing):

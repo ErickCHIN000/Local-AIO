@@ -125,17 +125,24 @@ class StableRuntime:
             raise self.Error("Select a supported Windows build with official SHA-256 digests from this release.")
         return build
 
-    def installed(self):
-        if not self.root.is_dir():
+    def installed(self, root=None):
+        root = Path(root) if root is not None else self.root
+        if not root.is_dir():
             return []
         rows = []
-        for marker in self.root.glob("*/*/aio-install.json"):
+        for marker in root.glob("*/*/aio-install.json"):
             try:
-                self.shared["safe_directory"](marker.parent, self.root)
+                self.shared["safe_directory"](marker.parent, root)
                 if marker.is_symlink() or getattr(marker.lstat(), "st_file_attributes", 0) & 0x400:
                     continue
                 data = json.loads(marker.read_text(encoding="utf-8"))
-                if data["provider"] != self.provider or not data["required"]:
+                asset = BASALT.fullmatch(data["asset"]) if self.provider == "basalt" else ENGINE.fullmatch(data["asset"])
+                if (data["provider"] != self.provider or not data["required"] or not asset or
+                        data["tag"] != marker.parent.parent.name or not self.shared["TAG"].fullmatch(data["tag"]) or
+                        not self.shared["receipt_hashes"](data)):
+                    continue
+                variant = asset[2] if self.provider == "basalt" else f"{asset[1]}-{asset[2]}-{asset[3]}"
+                if marker.parent.name != variant or (self.provider == "basalt" and asset[1] != data["tag"]):
                     continue
                 names = data["required"]
                 if not isinstance(names, list) or data["server"] not in names:
@@ -289,6 +296,18 @@ class StableRuntime:
         py = project / ".venv" / "Scripts" / "python.exe"
         if not py.is_file():
             raise self.Error("Basalt Python setup did not create its private environment.")
+        # Windows venv launchers must resolve to this install, never an old
+        # staging/legacy directory. Validate by executing the private Python.
+        smoke = subprocess.run([str(py), "-I", "-c",
+            "import json,sys; print(json.dumps([sys.prefix,sys.base_prefix]))"],
+            cwd=project, env=env, capture_output=True, text=True, errors="replace",
+            timeout=30, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            prefix, base_prefix = map(Path, json.loads(smoke.stdout))
+            if smoke.returncode or prefix.resolve() != (project / ".venv").resolve() or not base_prefix.resolve().is_relative_to(runtime.resolve()):
+                raise ValueError("wrong Python path")
+        except (ValueError, TypeError, OSError) as exc:
+            raise self.Error("Private Python did not resolve to its durable AIO install.") from exc
         cache = runtime / ".uv-cache"
         if cache.is_dir():
             self.shared["safe_directory"](cache, runtime)

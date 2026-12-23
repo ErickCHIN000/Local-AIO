@@ -262,6 +262,10 @@ def add_provider(provider):
     def update():
         return call(lambda: lifecycle.start(provider,"update",pre_action=lambda:host["admin"](provider,"unload"))) if host else call(lifecycle.start,provider,"update")
 
+    @router.post(f"/{provider}/migrate")
+    def migrate():
+        return call(lambda: lifecycle.start(provider,"migrate",pre_action=lambda:host["admin"](provider,"unload"))) if host else call(lifecycle.start,provider,"migrate")
+
     @router.post(f"/{provider}/uninstall")
     def uninstall():
         return call(lambda: lifecycle.start(provider,"uninstall",pre_action=lambda:host["admin"](provider,"unload"))) if host else call(lifecycle.start,provider,"uninstall")

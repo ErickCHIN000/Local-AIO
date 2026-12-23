@@ -1,11 +1,17 @@
 """Single-install runtime lifecycle. Only AIO receipt-owned folders are changed."""
 from pathlib import Path
 from contextvars import copy_context
+import json
+import os
+import stat
+import tempfile
 import runpy
 import re
 import shutil
 import threading
 import uuid
+
+BASALT_GENERATED = {".venv", "aio-tools", ".uv-cache", ".uv-python"}
 
 ACTIVE = {"queued", "downloading", "extracting", "preparing", "checking", "uninstalling", "replacing"}
 
@@ -16,14 +22,34 @@ class Lifecycle:
         self.data = Path(data) if data is not None else self.root.parent.parent/"plugin-data"/"local-aio"
         self.llama = llama
         self.stable = stable
+        self.runtime_root = self.data / "runtimes"
+        for key, runtime in self.stable.items():
+            runtime.root = self.runtime_root / key
         self.Error = llama["InstallerError"]
         self.lock = threading.RLock()
         self.on_change = None
 
     def status(self, key):
         if key == "llama-cpp":
-            return self.llama["status"]()
-        return self.stable[key].status()
+            result = self.llama["status"](self.runtime_root / key)
+        else:
+            result = self.stable[key].status()
+        # Legacy is a fallback only; a verified durable install wins.
+        storage = "persistent"
+        if not result["installed"]:
+            result["installed"] = self.legacy_rows(key)
+            storage = "legacy" if result["installed"] else None
+        result["storage"] = storage
+        result["installed"] = [{**r, "storage": storage} for r in result["installed"]]
+        return result
+
+    def legacy_rows(self, key):
+        root = self.root / key
+        return self.llama["installed"](root) if key == "llama-cpp" else self.stable[key].installed(root)
+
+    def durable_rows(self, key):
+        root = self.runtime_root / key
+        return self.llama["installed"](root) if key == "llama-cpp" else self.stable[key].installed(root)
 
     def change(self, key, **values):
         if key == "llama-cpp":
@@ -53,13 +79,19 @@ class Lifecycle:
         return rows[0]
 
     def path(self, key, row):
-        root = self.root / key
         folder = Path(row["path"]).absolute()
+        roots = (self.runtime_root / key, self.root / key)
+        root = next((r.absolute() for r in roots if folder.is_relative_to(r.absolute())), None)
+        if root is None:
+            raise self.Error("Runtime path is outside AIO-owned storage.")
         self.llama["safe_directory"](folder, root)
         if len(folder.relative_to(root.absolute()).parts) != 2 or not (folder / "aio-install.json").is_file():
             raise self.Error("Not a receipt-owned AIO runtime directory.")
         self.llama["safe_directory"](folder / "aio-install.json", root)
         return folder
+
+    def adapter_root(self, key, row):
+        return self.path(key, row).parents[2]
 
     def check_stopped(self, folder):
         # A loaded DLL alone may block deletion even if the executable is not
@@ -79,11 +111,28 @@ class Lifecycle:
     def retire(self, key, row):
         folder = self.path(key, row)
         self.check_stopped(folder)
-        # Reject nested junctions and symlinks as well as linked ancestors.
-        for child in folder.rglob("*"):
-            if child.is_symlink() or getattr(child.lstat(), "st_file_attributes", 0) & 0x400:
-                raise self.Error("Runtime contains a linked path; refusing to remove it.")
-        root = self.root / key
+        # Never traverse a generated uv junction. Windows shutil.rmtree
+        # removes junctions themselves (not their targets). Accept only
+        # in-tree junctions beneath known Basalt bootstrap directories;
+        # unknown, external, dangling or symlink paths fail closed.
+        def walk_error(exc):
+            raise exc
+        for directory, dirs, files in os.walk(folder, topdown=True, followlinks=False, onerror=walk_error):
+            for name in [*dirs, *files]:
+                child = Path(directory) / name
+                info = child.lstat()
+                if child.is_symlink() or getattr(info, "st_file_attributes", 0) & 0x400:
+                    known = key == "basalt" and any(p.casefold() in BASALT_GENERATED for p in child.relative_to(folder).parts)
+                    try:
+                        allowed = (known and child.is_junction() and not child.is_symlink() and
+                                   child.resolve(strict=True).is_relative_to(folder.resolve(strict=True)))
+                    except OSError:
+                        allowed = False
+                    if not allowed:
+                        raise self.Error("Runtime contains a linked path; refusing to remove it.")
+                    if name in dirs:
+                        dirs.remove(name)
+        root = folder.parent.parent
         trash = root / (".retired-" + uuid.uuid4().hex)
         self.llama["safe_directory"](trash, root)
         folder.rename(trash)  # If Windows has it locked, leave the original untouched.
@@ -96,6 +145,114 @@ class Lifecycle:
             folder.parent.rmdir()
         except OSError:
             pass
+
+    def migrate_legacy(self, key):
+        """Upgrade helper: migrate a stopped legacy install before replacing source code.
+
+        Copy first; publish a complete receipt last. A failed migration leaves
+        the original location and receipt untouched. No model/config is migrated.
+        """
+        self.llama["require_windows"]()
+        if key not in {"strata", "basalt", "llama-cpp"}:
+            raise self.Error("Unknown runtime.")
+        acquire = runpy.run_path(str(Path(__file__).with_name("operation_lock.py")))["acquire"]
+        with self.lock, acquire(self.data, key):
+            return self._migrate_locked(key)
+
+    def _migrate_locked(self, key):
+        # Caller holds this engine's cross-process operation lease.
+        legacy = self.legacy_rows(key)
+        current = self.durable_rows(key)
+        if not legacy:
+            return current[0] if len(current) == 1 else None
+        if len(legacy) != 1 or current:
+            raise self.Error("Multiple or conflicting runtime installs; no migration performed.")
+        row = legacy[0]
+        old = self.path(key, row)
+        self.check_stopped(old)
+        marker = old / "aio-install.json"
+        receipt = json.loads(marker.read_text(encoding="utf-8"))
+        hashes = receipt.get("sha256")
+        if (not isinstance(hashes, dict) or receipt["asset"] not in hashes or
+                any(not isinstance(k, str) or not re.fullmatch(r"[A-Za-z0-9._+-]+", k)
+                    or not isinstance(v, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", v)
+                    for k, v in hashes.items()) or
+                receipt["tag"] != old.parent.name or
+                not self.llama["TAG"].fullmatch(receipt["tag"])):
+            raise self.Error("Legacy install lacks a matching AIO receipt; no migration performed.")
+        # Basalt's generated environments are discarded and rebuilt at the
+        # destination. Legacy uv-managed Python can contain junctions to
+        # external interpreters; never traverse or copy these directories.
+        generated = BASALT_GENERATED if key == "basalt" else set()
+        def walk_error(exc):
+            raise exc
+        for directory, dirs, files in os.walk(old, topdown=True, followlinks=False, onerror=walk_error):
+            dirs[:] = [name for name in dirs if name.casefold() not in generated]
+            for name in [*dirs, *files]:
+                child = Path(directory) / name
+                info = child.lstat()
+                if child.is_symlink() or getattr(info, "st_file_attributes", 0) & 0x400 or not (
+                        stat.S_ISREG(info.st_mode) or stat.S_ISDIR(info.st_mode)):
+                    raise self.Error("Legacy runtime contains a linked or unsupported path.")
+        root = self.runtime_root / key
+        destination = root / old.parent.name / old.name
+        self.llama["safe_directory"](destination, self.data)
+        if destination.exists():
+            raise self.Error("Durable destination already exists; original runtime is unchanged.")
+        root.mkdir(parents=True, exist_ok=True)
+        self.llama["safe_directory"](root, self.data)
+        published = False
+        try:
+            with tempfile.TemporaryDirectory(prefix=".migrate-", dir=root) as tmp:
+                payload = Path(tmp) / "payload"
+                def ignore(directory, names):
+                    ignored = {"aio-install.json"} if Path(directory) == old else set()
+                    # Ignore generated directory names, including uv-managed
+                    # Python junctions. Other linked paths were rejected above.
+                    ignored.update(name for name in names if name.casefold() in generated)
+                    return ignored.intersection(names)
+                def copy_file(source, target):
+                    src = Path(source)
+                    self.llama["safe_directory"](src, old)
+                    return shutil.copy2(src, target, follow_symlinks=False)
+                shutil.copytree(old, payload, ignore=ignore, copy_function=copy_file)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                self.llama["safe_directory"](destination, root)
+                payload.rename(destination)
+                published = True
+                if key == "basalt":
+                    self.change(key, state="preparing", message="Rebuilding private Python at durable path.")
+                    sources = []
+                    server, required = self.stable[key].prepare_basalt(destination, hashes, sources)
+                    receipt["server"] = server.relative_to(destination).as_posix()
+                    receipt["required"] = [p.relative_to(destination).as_posix() for p in required]
+                    receipt["sources"] = receipt.get("sources", []) + [
+                        {"url": a["url"], "sha256": self.llama["pinned_asset"](a)[7:]} for a in sources]
+                # Publish the marker only after preparation; never clobber
+                # a marker/file supplied by a runtime archive.
+                with (destination / "aio-install.json").open("x", encoding="utf-8") as f:
+                    json.dump(receipt, f, indent=2)
+                result = self.durable_rows(key)
+                if len(result) != 1 or Path(result[0]["path"]) != destination:
+                    raise self.Error("Copied runtime failed receipt validation.")
+                # Preserve the old runtime until the destination has a
+                # verified receipt. Rename to a hidden backup, not delete.
+                self.check_stopped(old)
+                backup = old.parent.parent / (".migrated-" + uuid.uuid4().hex)
+                self.llama["safe_directory"](backup, old.parent.parent)
+                old.rename(backup)
+                # The valid destination is now authoritative. Never roll
+                # it back after the original receipt has been retired.
+                published = False
+                self.change(key, state="complete", path=str(destination),
+                            message="Runtime migrated to persistent Hermes data storage.")
+                return result[0]
+        except Exception as exc:
+            if published and destination.exists():
+                self.llama["safe_directory"](destination, root)
+                shutil.rmtree(destination)
+            self.change(key, state="failed", message=str(exc))
+            raise
 
     def select_update(self, key, row, refresh=True):
         original = row["tag"]
@@ -160,17 +317,22 @@ class Lifecycle:
 
     def perform_install(self, key, tag, build, cudart):
         if key == "llama-cpp":
-            return self.llama["install"](tag, build, cudart)
+            return self.llama["install"](tag, build, cudart, root=self.runtime_root / key)
         return self.stable[key].install(tag, build)
 
     def run(self, key, action, tag=None, asset=None, cudart=False, include_pre=False):
         try:
+            if action == "migrate":
+                self.change(key, state="preparing", message="Moving runtime to persistent storage.")
+                self._migrate_locked(key)
+                return
             if action == "uninstall":
-                for row in self.rows(key):
+                rows = self.durable_rows(key) + self.legacy_rows(key)
+                for row in rows:
                     self.path(key, row)
                     self.check_stopped(Path(row["path"]))
                 self.change(key, state="uninstalling")
-                for row in self.rows(key):
+                for row in rows:
                     self.retire(key, row)
                 self.change(key, state="complete", message="Runtime uninstalled.")
                 return
@@ -223,6 +385,10 @@ class Lifecycle:
                 raise self.Error("No runtime installed via AIO.")
             if action == "update":
                 self.one(key)
+            if action == "migrate" and (len(self.legacy_rows(key)) != 1 or self.durable_rows(key)):
+                raise self.Error("Expected one legacy runtime and no persistent runtime.")
+            if action not in {"install", "uninstall", "update", "migrate"}:
+                raise self.Error("Unknown runtime action.")
             # Cross-process lease prevents a chat request from starting a model
             # between unload and runtime replacement, or while extracting/installing.
             acquire = runpy.run_path(str(Path(__file__).with_name("operation_lock.py")))["acquire"]

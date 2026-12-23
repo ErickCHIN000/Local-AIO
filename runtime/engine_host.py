@@ -248,7 +248,7 @@ class Engine:
             auth["_check_directory"](work)
             self.last_log=str(work/("runtime-"+secrets.token_hex(16)+".log"))
             build=runpy.run_path(str(ROOT/"runtime"/ADAPTER[self.key]))["build"]
-            plan=build(ROOT,installed,config,self.port,work)
+            plan=build(reg["lifecycle"].adapter_root(self.key,installed),installed,config,self.port,work)
             sample(plan,True)
             self.job=jobmod["Job"](plan.get("job_limit_bytes"))
             self.plan=plan
